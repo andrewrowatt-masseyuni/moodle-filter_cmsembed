@@ -1,0 +1,27 @@
+/* Where the filter is off, the token of an embed is not shown. */
+.cmsembed > .nolink {
+    display: none;
+}
+
+.cmsembed-content {
+    margin: 0 0 1rem;
+}
+
+.filter-cmsembed-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0 0 1rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px dashed #c9a227;
+    border-radius: 10px;
+    background: #fffbea;
+    color: #5c4a06;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.filter-cmsembed-notice-icon .icon {
+    margin: 0;
+    color: #a07c00;
+}
