@@ -26,7 +26,7 @@ defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'filter_cmsembed';
 $plugin->release      = '1.0';
-$plugin->version      = 2026121901;
+$plugin->version      = 2026121902;
 $plugin->requires     = 2024100700;
 $plugin->supported    = [405, 405];
 $plugin->maturity     = MATURITY_STABLE;

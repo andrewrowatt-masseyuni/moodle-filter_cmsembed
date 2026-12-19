@@ -104,6 +104,48 @@ trait filter_cmsembed_test_type {
     }
 
     /**
+     * Creates a type with pictures, in its fields and in its list. Skips the test if customfield_picture isn't installed.
+     *
+     * @return cms_types
+     */
+    protected function create_picture_type(): cms_types {
+        if (!class_exists(\customfield_picture\data_controller::class)) {
+            $this->markTestSkipped('customfield_picture is not installed.');
+        }
+        $datagenerator = \testing_util::get_data_generator();
+        $type = $datagenerator->get_plugin_generator('mod_cms')->create_cms_type([
+            'name' => 'Test team',
+            'idnumber' => 'testteam',
+            'datasources' => 'fields,userlist',
+            'title_mustache' => 'Team',
+            'mustache' => '<div class="logo">{{{fields.logo}}}{{^fields.logo}}No logo{{/fields.logo}}</div>'
+                . '{{#userlist.data}}<p>{{{who}}}: {{{photo}}}{{^photo}}No photo{{/photo}}</p>{{/userlist.data}}',
+        ]);
+        $cfgenerator = $datagenerator->get_plugin_generator('core_customfield');
+        $fields = [
+            'cmsfield' => [['shortname' => 'logo', 'type' => 'picture']],
+            'cmsuserlist' => [['shortname' => 'who', 'type' => 'text'], ['shortname' => 'photo', 'type' => 'picture']],
+        ];
+        foreach ($fields as $area => $areafields) {
+            $category = $cfgenerator->create_category([
+                'component' => 'mod_cms',
+                'area' => $area,
+                'itemid' => $type->get('id'),
+            ]);
+            foreach ($areafields as $sortorder => $field) {
+                $cfgenerator->create_field($field + [
+                    'categoryid' => $category->get('id'),
+                    'name' => ucfirst($field['shortname']),
+                    'sortorder' => $sortorder,
+                    'configdata' => ['maximumbytes' => 0],
+                ]);
+            }
+        }
+        \cache_helper::purge_all();
+        return new cms_types($type->get('id'));
+    }
+
+    /**
      * Values for the type, as they are stored.
      *
      * @return array [fields, list rows]

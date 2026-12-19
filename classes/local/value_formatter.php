@@ -28,7 +28,7 @@ use mod_cms\local\model\cms_types;
  * mod_cms gives its templates the export_value() of each custom field. This builds the same data controllers in
  * memory, from the values in the text rather than the database, so that each value is formatted exactly as it would
  * be in an activity: text by format_string, rich text by format_text, a select as the text of its option, a date by
- * userdate, and so on.
+ * userdate, and so on. Pictures are the exception: see picture.
  *
  * @package    filter_cmsembed
  * @copyright  2026 Andrew Rowatt <A.J.Rowatt@massey.ac.nz>
@@ -125,7 +125,10 @@ class value_formatter {
         foreach ($fields as $field) {
             $shortname = $field->get('shortname');
             $value = array_key_exists($shortname, $values) ? $values[$shortname] : null;
-            $row->$shortname = $this->make_data($field, $value)->export_value();
+            // A picture's data controller would look for a file of its data record, which an embed doesn't have.
+            $row->$shortname = picture::is_picture($field)
+                ? picture::export($field, $value)
+                : $this->make_data($field, $value)->export_value();
         }
         return $row;
     }

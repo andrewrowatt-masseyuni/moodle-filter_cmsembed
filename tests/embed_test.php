@@ -18,6 +18,7 @@ namespace filter_cmsembed;
 
 use filter_cmsembed\local\embed;
 use filter_cmsembed\local\embed_renderer;
+use filter_cmsembed\local\picture;
 use filter_cmsembed\local\token;
 use filter_cmsembed\local\types;
 use mod_cms\local\model\cms;
@@ -37,6 +38,7 @@ require_once(__DIR__ . '/fixtures/test_type.php');
  * @covers     \filter_cmsembed\local\embed
  * @covers     \filter_cmsembed\local\embed_renderer
  * @covers     \filter_cmsembed\local\value_formatter
+ * @covers     \filter_cmsembed\local\picture
  * @covers     \filter_cmsembed\local\types
  */
 final class embed_test extends \advanced_testcase {
@@ -88,6 +90,35 @@ final class embed_test extends \advanced_testcase {
             $course->id
         )->name);
         unset($type);
+    }
+
+    /**
+     * A picture is shown from the link in its value, with the HTML that its custom field gives.
+     */
+    public function test_pictures(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $context = \context_course::instance($course->id);
+        $this->create_picture_type();
+        $render = fn(array $fields, array $list) => embed::render(
+            token::new_embed('testteam', $fields, $list),
+            $context,
+            $course->id
+        )->html;
+
+        $url = new \moodle_url('/pluginfile.php/1/mod_label/intro/My%20%22best%22%20photo%20%281%29.png');
+        $value = picture::make_value($url);
+        $html = $render(['logo' => $value], [['who' => 'Ann', 'photo' => $value], ['who' => 'Bob', 'photo' => '']]);
+        $this->assertStringContainsString('<div class="logo">' . \html_writer::img($url->out(), 'Logo') . '</div>', $html);
+        $this->assertStringContainsString('<p>Ann: ' . \html_writer::img($url->out(), 'Photo') . '</p>', $html);
+        $this->assertStringContainsString('<p>Bob: No photo</p>', $html);
+
+        // Neither of these is a picture: the draft area that embeds had before they could have pictures, and a script.
+        foreach ([330139745, '<img src="javascript:alert(1)">', 'text', null] as $value) {
+            $html = $render(['logo' => $value], [['who' => 'Ann', 'photo' => $value]]);
+            $this->assertStringContainsString('<div class="logo">No logo</div><p>Ann: No photo</p>', $html);
+        }
     }
 
     /**

@@ -45,6 +45,10 @@ Each embed is one block:
   YAML imports. A select field stores the option's index, as mod_cms does.
 - Image URLs in rich-text fields are stored as-is, so they live in the host
   text's file area and are rewritten with it.
+- A picture field (`customfield_picture`) is stored as `<img src="…">`, with its
+  file in the host text's file area too. In an activity the file belongs to the
+  custom field's data record, which an embed doesn't have. It is shown with the
+  same HTML as in an activity.
 
 ### Where embeds work
 
