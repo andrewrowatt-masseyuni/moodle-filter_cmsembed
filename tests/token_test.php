@@ -38,14 +38,16 @@ final class token_test extends \basic_testcase {
             'empty' => '',
         ], [['label' => 'Row', 'kind' => 2]]);
 
-        $html = $token->to_html();
-        $this->assertStringStartsWith('<div class="cmsembed"><span class="nolink">{cmsembed:', $html);
+        $html = $token->to_html('A & B');
+        $this->assertStringStartsWith('<div class="cmsembed"><span class="nolink" data-cmsembed="{cmsembed:', $html);
+        $this->assertStringEndsWith('}">A &amp; B</span></div>', $html);
         // The URL is kept as it is, so that draft file URLs are rewritten when the text is saved.
         $this->assertStringContainsString('https://example.com/draftfile.php/5/user/draft/12/a.png', $html);
-        // No tags in the text node: only the div and the span open and close.
-        $this->assertSame(4, substr_count($html, '<'));
+        // No tags in the attribute, even if it is decoded: only the div and the span open and close.
+        $this->assertSame(4, substr_count(html_entity_decode($html), '<'));
+        $this->assertSame(4, substr_count(html_entity_decode($html), '>'));
 
-        preg_match('~<span class="nolink">(.*)</span>~s', $html, $matches);
+        preg_match('~ data-cmsembed="([^"]*)"~', $html, $matches);
         $read = token::from_text($matches[1]);
         $this->assertNotNull($read);
         $this->assertFalse($read->is_reference());
@@ -65,6 +67,15 @@ final class token_test extends \basic_testcase {
         $this->assertSame('dashboard', $read->type);
         $this->assertSame('Essay 1', $read->name);
         $this->assertSame('cm:42', $read->get_key());
+    }
+
+    /**
+     * The text of an embed is never empty, as the editor would remove its span.
+     */
+    public function test_default_label(): void {
+        $this->assertStringEndsWith('>Essay 1</span></div>', token::reference(42, 'dashboard', 'Essay 1')->to_html());
+        $this->assertStringEndsWith('>dashboard</span></div>', token::reference(42, 'dashboard', '')->to_html());
+        $this->assertStringEndsWith('>dashboard</span></div>', token::new_embed('dashboard')->to_html(' '));
     }
 
     /**

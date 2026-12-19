@@ -1,7 +1,8 @@
 # CMS embeds (filter_cmsembed)
 
-Shows mod_cms content, such as an *Assignment dashboard*, inside any text that
-Moodle filters: a Label, a Page, a Book chapter or a section summary. Teachers
+Shows mod_cms content, such as an *Assignment dashboard*, inside a text that
+Moodle filters but doesn't clean: a Label, a Page, a Book chapter or a section
+summary (see [Where embeds work](#where-embeds-work)). Teachers
 add the content with the TinyMCE plugin *CMS content* (`tiny_cmsembed`), which
 depends on this filter. mod_cms itself is not changed.
 
@@ -23,18 +24,43 @@ Requires Moodle 4.5 and mod_cms 2024090322 or later.
 Each embed is one block:
 
 ```html
-<div class="cmsembed"><span class="nolink">{cmsembed:{"v":1,"type":"assignmentdashboard","fields":{…},"list":[{…}]}}</span></div>
-<div class="cmsembed"><span class="nolink">{cmsembed:{"v":1,"type":"assignmentdashboard","cmid":123,"name":"Essay 1 dashboard"}}</span></div>
+<div class="cmsembed"><span class="nolink" data-cmsembed="{cmsembed:{…}}">Essay 1 dashboard</span></div>
 ```
 
-- The JSON is in a text node, not in attributes, because HTMLPurifier removes
-  `data-*` attributes. HTML inside values stays entity-escaped.
-- `span.nolink` stops the URL-to-link, emoticon and glossary or activity-name
-  filters from changing the JSON.
+`{…}` is JSON (with its quotes as `&quot;` in the attribute):
+
+```
+{"v":1,"type":"assignmentdashboard","fields":{…},"list":[{…}]}
+{"v":1,"type":"assignmentdashboard","cmid":123,"name":"Essay 1 dashboard"}
+```
+
+- The span's text is the embed's name, or its type's if it has none. The filter
+  replaces it. It shows where the embed doesn't work or the filter is off, and
+  mod_label names a label after it. It must not be empty: TinyMCE removes empty
+  spans.
+- `<` and `>` in the JSON are escaped as `\u003C` and `\u003E`, because Moodle's
+  filters take the first `>` as the end of a tag, even in an attribute.
+- `span.nolink` stops other filters from linking words of the name.
 - Types are named by their **idnumber**, which is the same across sites and
   YAML imports. A select field stores the option's index, as mod_cms does.
 - Image URLs in rich-text fields are stored as-is, so they live in the host
   text's file area and are rewritten with it.
+
+### Where embeds work
+
+HTMLPurifier removes `data-*` attributes, so an embed works only in text that
+Moodle shows without cleaning. Where the text is cleaned, readers see the
+embed's name as plain text, and no error.
+
+- **Work:** activity descriptions, Labels, Pages, Book chapters and section
+  summaries.
+- **Don't work:** forum posts and other text that students can write, unless it
+  is trusted (`enabletrusttext`); the rich-text fields of CMS content, so an
+  embed can't hold another embed; and all text if `forceclean` is on.
+
+The editor still offers *CMS content* in those places, and previews it. If such
+a text is edited after it was cleaned, the embed is gone and only its name is
+left.
 
 ## Which types can be embedded
 
@@ -44,12 +70,14 @@ datasource, such as `images` or `roles`, need a course module, so they can
 only be added as a reference to an activity. All the types in `cms_types/`
 qualify.
 
-## Filter order
+## Turning it on, and filter order
 
-On install, the filter is turned on and moved to the top of the filter list,
-so that it runs before filters that would change the JSON. On a new site,
-*Display H5P* moves itself above it; that doesn't matter. Keep the filter
-near the top if you reorder filters.
+The filter is off when it is installed. Turn it on in *Site administration >
+Plugins > Filters > Manage filters*, then move it up to the top of the list (or
+just below *Display H5P*). Moodle adds it below the filters that are already on,
+but it must run before filters that would change the JSON. Most filters leave
+attributes alone, but *MathJax* and *TeX notation* don't: if they run first, an
+embed with `$$…$$` in its values can't be read.
 
 The filters after it don't change an embed. mod_cms doesn't filter its
 activities' content a second time either: their values were filtered when
@@ -60,8 +88,8 @@ filters skip too; otherwise they would turn URLs in a style sheet, such as an
 SVG's `xmlns`, into links. The filter manager removes `<nolink>` after the
 last filter. A filter that ignores both can still change an embed.
 
-If the filter is turned off, the stylesheet hides the raw JSON, so the embed
-shows as nothing rather than as code.
+While the filter is off, each embed shows as its name, and the editor doesn't
+offer *CMS content*.
 
 ## References to activities
 
@@ -95,6 +123,8 @@ Other users see nothing:
 
 - Content kept in the text has no completion, grades, logs, search or
   permissions of its own, and doesn't support activity-only datasources.
+- Embeds work only in text that isn't cleaned: see
+  [Where embeds work](#where-embeds-work).
 - mod_cms caches each activity's formatted values. If an activity refers to
   itself, its content may appear once inside itself before the loop is
   stopped.

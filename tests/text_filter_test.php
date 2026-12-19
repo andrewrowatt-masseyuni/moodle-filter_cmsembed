@@ -48,15 +48,24 @@ final class text_filter_test extends \advanced_testcase {
     }
 
     /**
-     * The filter is on after installing, and before the filters that change text.
+     * Turns the filter on, and moves it above the filters that change text, as the README says to.
      *
-     * The H5P filter moves itself to the top when it is installed after this one, as in a new site.
+     * Only texts that go through format_text() need it: filter() uses the filter whether it is on or not.
      */
-    public function test_installed_on_and_first(): void {
-        $states = filter_get_global_states();
-        $this->assertEquals(TEXTFILTER_ON, $states['cmsembed']->active);
-        $before = array_slice(array_keys($states), 0, array_search('cmsembed', array_keys($states)));
-        $this->assertEmpty(array_diff($before, ['displayh5p']));
+    protected function turn_on_filter(): void {
+        filter_set_global_state('cmsembed', TEXTFILTER_ON);
+        // The function moves a filter one place at a time.
+        $position = array_search('cmsembed', array_keys(filter_get_global_states()));
+        for ($i = 0; $i < $position; $i++) {
+            filter_set_global_state('cmsembed', TEXTFILTER_ON, -1);
+        }
+    }
+
+    /**
+     * The filter is not turned on when it is installed, as that interferes with core's tests.
+     */
+    public function test_not_on_when_installed(): void {
+        $this->assertArrayNotHasKey('cmsembed', filter_get_globally_enabled());
     }
 
     /**
@@ -76,18 +85,89 @@ final class text_filter_test extends \advanced_testcase {
         $this->assertStringContainsString('<h2>Essay one &amp; "more"</h2>', $out);
         $this->assertStringNotContainsString('{cmsembed:', $out);
 
-        // As the text is after HTML cleaning, with attributes in another order and quotes as entities.
-        $span = '<span class="nolink">' . str_replace('"', '&quot;', htmlspecialchars(
-            '{cmsembed:' . $token->to_json() . '}',
-            ENT_NOQUOTES
-        )) . '</span>';
+        // With attributes in another order, a > in one of them, and tags in the name.
+        $span = '<span title="a > b" data-cmsembed="' . htmlspecialchars('{cmsembed:' . $token->to_json() . '}')
+            . '" class="nolink">Essay <em>one</em></span>';
         $out = $this->filter('<div id="x" class="foo cmsembed">' . $span . '</div>', $context);
         $this->assertStringStartsWith('<div class="cmsembed-content"', $out);
 
         $out = $this->filter('<p>Inline ' . $span . ' here</p>', $context);
         $this->assertStringContainsString('<p>Inline <div class="cmsembed-content"', $out);
+        $this->assertStringEndsWith('</div> here</p>', $out);
 
         $this->assertSame('<p>{cmsembed: is just text</p>', $this->filter('<p>{cmsembed: is just text</p>', $context));
+    }
+
+    /**
+     * Where a text is cleaned, as a forum post is, an embed is only its name.
+     */
+    public function test_cleaned_text(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $token = $this->create_test_token($this->create_test_type());
+        $context = \context_course::instance($course->id);
+        $html = $token->to_html('Essay one');
+        $this->turn_on_filter();
+
+        $this->assertStringContainsString(
+            'class="testdashboard"',
+            format_text($html, FORMAT_HTML, ['context' => $context, 'noclean' => true])
+        );
+        $this->assertSame(
+            '<div class="cmsembed"><span class="nolink">Essay one</span></div>',
+            format_text($html, FORMAT_HTML, ['context' => $context])
+        );
+    }
+
+    /**
+     * A label with only an embed is named after it.
+     */
+    public function test_label_name(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $token = $this->create_test_token($this->create_test_type());
+        $label = $this->getDataGenerator()->create_module('label', [
+            'course' => $course->id,
+            'intro' => $token->to_html('Essay one'),
+        ]);
+        $this->assertSame('Essay one', get_fast_modinfo($course)->get_cm($label->cmid)->name);
+    }
+
+    /**
+     * Images in an embed's values are saved with the text, and are not taken for unused files.
+     */
+    public function test_draft_files(): void {
+        global $CFG, $USER;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $draftitemid = file_get_unused_draft_itemid();
+        $usercontext = \context_user::instance($USER->id);
+        foreach (['my photo.png', 'unused.png'] as $filename) {
+            get_file_storage()->create_file_from_string([
+                'contextid' => $usercontext->id,
+                'component' => 'user',
+                'filearea' => 'draft',
+                'itemid' => $draftitemid,
+                'filepath' => '/',
+                'filename' => $filename,
+            ], $filename);
+        }
+        $url = "{$CFG->wwwroot}/draftfile.php/{$usercontext->id}/user/draft/{$draftitemid}/my%20photo.png";
+        $html = token::new_embed('testdashboard', ['body' => '<p><img src="' . $url . '" alt=""></p>'])->to_html();
+
+        file_remove_editor_orphaned_files(['text' => $html, 'itemid' => $draftitemid]);
+        $files = get_file_storage()->get_area_files($usercontext->id, 'user', 'draft', $draftitemid, 'id', false);
+        $this->assertSame(['my photo.png'], array_values(array_map(fn($file) => $file->get_filename(), $files)));
+
+        $saved = file_rewrite_urls_to_pluginfile($html, $draftitemid);
+        $this->assertStringNotContainsString('draftfile.php', $saved);
+        preg_match('~ data-cmsembed="([^"]*)"~', $saved, $matches);
+        $this->assertSame(
+            '<p><img src="@@PLUGINFILE@@/my%20photo.png" alt=""></p>',
+            token::from_text($matches[1])->fields['body']
+        );
     }
 
     /**
@@ -100,6 +180,7 @@ final class text_filter_test extends \advanced_testcase {
         $this->setAdminUser();
         filter_set_global_state('urltolink', TEXTFILTER_ON);
         filter_set_global_state('activitynames', TEXTFILTER_ON);
+        $this->turn_on_filter();
         $course = $this->getDataGenerator()->create_course();
         $this->getDataGenerator()->create_module('page', ['course' => $course->id, 'name' => 'Room']);
         $type = $this->create_test_type();
@@ -111,7 +192,7 @@ final class text_filter_test extends \advanced_testcase {
         $token = $this->create_test_token($type);
 
         $text = '<p>Room 5, https://example.com/a</p>' . $token->to_html();
-        $out = format_text($text, FORMAT_HTML, ['context' => $context]);
+        $out = format_text($text, FORMAT_HTML, ['context' => $context, 'noclean' => true]);
 
         // The filters work outside the embed.
         $this->assertMatchesRegularExpression('~<p><a [^>]*>Room</a> 5, <a href="https://example.com/a"~', $out);
@@ -128,7 +209,7 @@ final class text_filter_test extends \advanced_testcase {
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
         $context = \context_course::instance($course->id);
-        $broken = '<div class="cmsembed"><span class="nolink">{cmsembed:{"v":1,"type":"missingtype","fields":{}}}</span></div>';
+        $broken = token::new_embed('missingtype')->to_html();
 
         $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
         $out = $this->filter($broken, $context);
@@ -194,18 +275,74 @@ final class text_filter_test extends \advanced_testcase {
     }
 
     /**
+     * Saves the title and body of an activity, as its form does.
+     *
+     * @param \stdClass $moduleinfo The activity, from create_test_activity().
+     * @param \mod_cms\local\model\cms_types $type
+     * @param string $title
+     * @param string $body
+     */
+    protected function save_activity(
+        \stdClass $moduleinfo,
+        \mod_cms\local\model\cms_types $type,
+        string $title,
+        string $body
+    ): void {
+        \mod_cms\customfield\cmsfield_handler::create($type->get('id'))->instance_form_save((object) [
+            'id' => $moduleinfo->instance,
+            'customfield_title' => $title,
+            'customfield_body_editor' => ['text' => $body, 'format' => FORMAT_HTML],
+        ]);
+        (new \mod_cms\local\datasource\fields(new \mod_cms\local\model\cms($moduleinfo->instance)))
+            ->update_instance_cache_key();
+        rebuild_course_cache($moduleinfo->course, true);
+    }
+
+    /**
+     * The rich text in an embed's values is cleaned, so an embed inside it is only its name.
+     */
+    public function test_embed_in_values(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->turn_on_filter();
+        $course = $this->getDataGenerator()->create_course();
+        $this->create_test_type();
+        $inner = token::new_embed('testdashboard', ['title' => 'Inner title']);
+        $outer = token::new_embed('testdashboard', ['title' => 'Outer title', 'body' => $inner->to_html('Inner name')]);
+
+        $out = $this->filter($outer->to_html(), \context_course::instance($course->id));
+        $this->assertSame(1, substr_count($out, 'class="testdashboard"'));
+        $this->assertStringContainsString('Outer title', $out);
+        $this->assertStringContainsString('Inner name', $out);
+        $this->assertStringNotContainsString('Inner title', $out);
+    }
+
+    /**
      * Embeds inside embeds stop at the deepest level allowed.
+     *
+     * They are only possible in activities whose rich text is trusted, and so isn't cleaned.
      */
     public function test_nesting_depth(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
+        $this->turn_on_filter();
+        set_config('enabletrusttext', 1);
         $course = $this->getDataGenerator()->create_course();
-        $this->create_test_type();
-        $token = token::new_embed('testdashboard', ['title' => 'Level 5']);
-        for ($level = 4; $level >= 1; $level--) {
-            $token = token::new_embed('testdashboard', ['title' => "Level $level", 'body' => $token->to_html()]);
+        $type = $this->create_test_type();
+        $activities = [];
+        for ($level = 1; $level <= 5; $level++) {
+            $activities[$level] = $this->create_test_activity($type, $course->id);
         }
+        foreach ($activities as $level => $activity) {
+            $next = $activities[$level + 1] ?? null;
+            $body = $next ? token::reference($next->coursemodule, 'testdashboard', '')->to_html() : '';
+            $this->save_activity($activity, $type, "Level $level", $body);
+        }
+        // So that each activity's values are formatted inside the embed, rather than taken from when it was saved.
+        \cache_helper::purge_all();
+        get_fast_modinfo($course);
 
+        $token = token::reference($activities[1]->coursemodule, 'testdashboard', '');
         $out = $this->filter($token->to_html(), \context_course::instance($course->id));
         $this->assertSame(local\embed::MAX_DEPTH, substr_count($out, 'class="testdashboard"'));
         $this->assertStringContainsString('Level 3', $out);
@@ -222,23 +359,20 @@ final class text_filter_test extends \advanced_testcase {
     public function test_reference_to_itself(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
+        $this->turn_on_filter();
+        // Otherwise the embed in its rich text is cleaned.
+        set_config('enabletrusttext', 1);
         $course = $this->getDataGenerator()->create_course();
         $type = $this->create_test_type();
         $moduleinfo = $this->create_test_activity($type, $course->id);
         $name = get_fast_modinfo($course)->get_cm($moduleinfo->coursemodule)->name;
         $token = token::reference($moduleinfo->coursemodule, 'testdashboard', $name);
 
-        $handler = \mod_cms\customfield\cmsfield_handler::create($type->get('id'));
-        $handler->instance_form_save((object) [
-            'id' => $moduleinfo->instance,
-            'customfield_body_editor' => ['text' => $token->to_html(), 'format' => FORMAT_HTML],
-        ]);
-        (new \mod_cms\local\datasource\fields(new \mod_cms\local\model\cms($moduleinfo->instance)))
-            ->update_instance_cache_key();
-        rebuild_course_cache($course->id, true);
+        $this->save_activity($moduleinfo, $type, 'Itself', $token->to_html());
 
         $out = $this->filter($token->to_html(), \context_course::instance($course->id));
         $this->assertGreaterThanOrEqual(1, substr_count($out, 'class="testdashboard"'));
         $this->assertLessThanOrEqual(2, substr_count($out, 'class="testdashboard"'));
+        $this->assertStringContainsString('<h2>Itself</h2>', $out);
     }
 }

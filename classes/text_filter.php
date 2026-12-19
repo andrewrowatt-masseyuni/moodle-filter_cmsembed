@@ -23,7 +23,8 @@ use filter_cmsembed\local\token;
  * CMS embed filter.
  *
  * Replaces the embeds that tiny_cmsembed puts in the text with the content of their CMS type, rendered by mod_cms:
- * <code>&lt;div class="cmsembed">&lt;span class="nolink">{cmsembed:JSON}&lt;/span>&lt;/div></code>, see local\token.
+ * <code>&lt;div class="cmsembed">&lt;span class="nolink" data-cmsembed="{cmsembed:JSON}">Name&lt;/span>&lt;/div></code>, see
+ * local\token. Where the text has been cleaned the attribute is gone, and the name is left as it is.
  *
  * @package    filter_cmsembed
  * @copyright  2026 Andrew Rowatt <A.J.Rowatt@massey.ac.nz>
@@ -31,16 +32,19 @@ use filter_cmsembed\local\token;
  */
 class text_filter extends \core_filters\text_filter {
     /**
-     * An embed in its block.
+     * The span of an embed, up to its first </span>. The group is the value of the attribute, which has the token.
      *
-     * The JSON is in a text node, so it has no tags. It ends at the first }</span>: the last brace of the JSON, then
-     * the one of the token.
+     * Attributes can be in any order, and their values can have a > in them.
      */
+    const PATTERN_SPAN = '<span\b(?:[^>"]|"[^"]*")*?\s' . token::ATTRIBUTE . '="([^"]*)"(?:[^>"]|"[^"]*")*>'
+        . '[^<]*+(?:<(?!/span\b)[^<]*+)*+</span>';
+
+    /** An embed in its block. */
     const PATTERN_BLOCK = '~<div\b[^>]*\bclass="(?:[^"]*\s)?cmsembed(?:\s[^"]*)?"[^>]*>\s*'
-        . '<span\b[^>]*\bclass="nolink"[^>]*>\s*(\{cmsembed:.*?\})\s*</span>\s*</div>~is';
+        . self::PATTERN_SPAN . '\s*</div>~is';
 
     /** An embed without its block, such as one pasted into a paragraph. */
-    const PATTERN_TOKEN = '~<span\b[^>]*\bclass="nolink"[^>]*>\s*(\{cmsembed:.*?\})\s*</span>~is';
+    const PATTERN_TOKEN = '~' . self::PATTERN_SPAN . '~is';
 
     /**
      * Replaces embeds with their content.
@@ -50,7 +54,7 @@ class text_filter extends \core_filters\text_filter {
      * @return string The processed content.
      */
     public function filter($text, array $options = []) {
-        if (!is_string($text) || stripos($text, token::PREFIX) === false) {
+        if (!is_string($text) || stripos($text, token::ATTRIBUTE . '=') === false) {
             return $text;
         }
         $courseid = $this->derive_courseid();
@@ -62,7 +66,7 @@ class text_filter extends \core_filters\text_filter {
     /**
      * Renders one embed, or a notice for those who can fix it when it can't be shown.
      *
-     * @param string $text The {cmsembed:JSON} text, HTML encoded.
+     * @param string $text The {cmsembed:JSON} value of the attribute, HTML encoded.
      * @param int $courseid
      * @return string HTML.
      */

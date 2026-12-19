@@ -22,8 +22,9 @@ namespace filter_cmsembed\local;
  * An embed is either new, with its values in the text (the type and the values of its custom fields and list), or a
  * reference to a CMS activity in the course (its course module id, with the type and name to find it again in a
  * restored or imported copy of the course). In the text it is
- * <code>&lt;div class="cmsembed">&lt;span class="nolink">{cmsembed:JSON}&lt;/span>&lt;/div></code>: the JSON is in a text
- * node, so HTML cleaning keeps it and other filters leave it alone.
+ * <code>&lt;div class="cmsembed">&lt;span class="nolink" data-cmsembed="{cmsembed:JSON}">Name&lt;/span>&lt;/div></code>.
+ * The name is what is left of the embed wherever its data isn't used: where HTML cleaning removes the attribute (as in
+ * forum posts), where the filter is off, and in plain text made from the HTML (such as the name of a label).
  *
  * tiny_cmsembed/token builds the same JSON in the editor.
  *
@@ -40,6 +41,9 @@ final class token {
 
     /** The class of the block that holds a token. */
     public const WRAPPER_CLASS = 'cmsembed';
+
+    /** The attribute of the span in the block that has the token. */
+    public const ATTRIBUTE = 'data-cmsembed';
 
     /** @var string The idnumber of the CMS type. */
     public string $type = '';
@@ -134,7 +138,7 @@ final class token {
     /**
      * Parses a token as it is in the text.
      *
-     * @param string $text The {cmsembed:JSON} text, which may be HTML encoded.
+     * @param string $text The {cmsembed:JSON} value of the attribute, which may be HTML encoded.
      * @return self|null Null if the text is not a token.
      */
     public static function from_text(string $text): ?self {
@@ -170,7 +174,8 @@ final class token {
      * The JSON of the token.
      *
      * Slashes are not escaped, so that draft file URLs in rich text values are found and rewritten when the text is
-     * saved, as they are in the rest of the text.
+     * saved, as they are in the rest of the text. Tags are escaped (\u003C), so that nothing that looks for tags in the
+     * text finds those in the values.
      *
      * @return string
      */
@@ -183,18 +188,21 @@ final class token {
             $data['fields'] = (object) $this->fields;
             $data['list'] = array_map(fn($row) => (object) $row, array_values($this->list));
         }
-        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
     }
 
     /**
      * The HTML of the token, as it is stored in the text.
      *
+     * @param string $label The name of the embed, as plain text. By default, that of the activity or the type's idnumber.
+     *     It is never empty, as the editor removes empty spans.
      * @return string
      */
-    public function to_html(): string {
-        // Not s(), which leaves numeric entities alone: they would be decoded when the token is read back.
-        $text = htmlspecialchars(self::PREFIX . $this->to_json() . '}', ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $span = \html_writer::span($text, 'nolink');
+    public function to_html(string $label = ''): string {
+        $label = trim($label) ?: trim($this->name) ?: $this->type;
+        // Not s() or html_writer, which leave numeric entities alone: they would be decoded when the token is read back.
+        $value = htmlspecialchars(self::PREFIX . $this->to_json() . '}', ENT_COMPAT | ENT_SUBSTITUTE, 'UTF-8');
+        $span = '<span class="nolink" ' . self::ATTRIBUTE . '="' . $value . '">' . s($label) . '</span>';
         return \html_writer::div($span, self::WRAPPER_CLASS);
     }
 

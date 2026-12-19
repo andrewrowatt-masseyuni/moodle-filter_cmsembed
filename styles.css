@@ -1,8 +1,3 @@
-/* Where the filter is off, the token of an embed is not shown. */
-.cmsembed > .nolink {
-    display: none;
-}
-
 .cmsembed-content {
     margin: 0 0 1rem;
 }
